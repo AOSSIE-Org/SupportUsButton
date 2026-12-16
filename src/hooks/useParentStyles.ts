@@ -1,5 +1,12 @@
 import { useState, useEffect, useLayoutEffect } from "react";
 import type { RefObject } from "react";
+import {
+  compositeOver,
+  formatRgb,
+  isNonTransparent,
+  parseCssColor,
+} from "../utils/color";
+import type { RgbaColor } from "../utils/color";
 
 export interface ParentStyles {
   backgroundColor?: string;
@@ -7,15 +14,7 @@ export interface ParentStyles {
   color?: string;
 }
 
-function isNonTransparent(colorStr?: string): boolean {
-  if (!colorStr) return false;
-  const normalized = colorStr.replace(/\s+/g, "").toLowerCase();
-  return (
-    normalized !== "" &&
-    normalized !== "transparent" &&
-    normalized !== "rgba(0,0,0,0)"
-  );
-}
+const DEFAULT_BACKDROP: RgbaColor = { r: 25, g: 25, b: 25, a: 1 };
 
 const useIsomorphicLayoutEffect =
   typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -45,11 +44,27 @@ export function useParentStyles(
 
     const detectStyles = () => {
       let parent: HTMLElement | null = element.parentElement;
-      let detectedBg: string | undefined = undefined;
+      let opaqueBg: string | undefined = undefined;
       let detectedFont: string | undefined = undefined;
       let detectedColor: string | undefined = undefined;
+      const translucentLayers: RgbaColor[] = [];
+      let visitedBody = false;
+
+      const collectBackground = (bg?: string): boolean => {
+        if (!isNonTransparent(bg)) return false;
+        const parsed = parseCssColor(bg);
+        if (parsed && parsed.a < 1) {
+          translucentLayers.push(parsed);
+          return false;
+        }
+        opaqueBg = bg;
+        return true;
+      };
 
       while (parent && parent !== document.documentElement) {
+        if (parent === document.body) {
+          visitedBody = true;
+        }
         try {
           const computed = window.getComputedStyle(parent);
 
@@ -61,9 +76,8 @@ export function useParentStyles(
             detectedColor = computed.color;
           }
 
-          if (!detectedBg && isNonTransparent(computed.backgroundColor)) {
-            detectedBg = computed.backgroundColor;
-            break; // Stop at nearest non-transparent parent node
+          if (collectBackground(computed.backgroundColor)) {
+            break; // Stop at nearest opaque parent node
           }
         } catch {
           break;
@@ -72,21 +86,33 @@ export function useParentStyles(
         parent = parent.parentElement;
       }
 
-      // Fallback to body / html background if parent chain was fully transparent
-      if (!detectedBg && typeof document !== "undefined") {
+      // Fallback to body / html background if no opaque ancestor was found
+      if (!opaqueBg && typeof document !== "undefined") {
         try {
-          const bodyBg = window.getComputedStyle(document.body).backgroundColor;
-          if (isNonTransparent(bodyBg)) {
-            detectedBg = bodyBg;
-          } else {
-            const htmlBg = window.getComputedStyle(document.documentElement).backgroundColor;
-            if (isNonTransparent(htmlBg)) {
-              detectedBg = htmlBg;
-            }
+          const foundOnBody =
+            !visitedBody &&
+            document.body &&
+            collectBackground(window.getComputedStyle(document.body).backgroundColor);
+          if (!foundOnBody && document.documentElement) {
+            collectBackground(
+              window.getComputedStyle(document.documentElement).backgroundColor,
+            );
           }
         } catch {
           // Fallback default
         }
+      }
+
+      let detectedBg: string | undefined = opaqueBg;
+      if (translucentLayers.length > 0) {
+        let composited =
+          (detectedBg ? parseCssColor(detectedBg) : null) ??
+          parseCssColor(fallbackBg) ??
+          DEFAULT_BACKDROP;
+        for (let i = translucentLayers.length - 1; i >= 0; i--) {
+          composited = compositeOver(translucentLayers[i], composited);
+        }
+        detectedBg = formatRgb(composited);
       }
 
       const nextBg = detectedBg || fallbackBg;
@@ -167,7 +193,7 @@ export function useParentStyles(
       }
       observer.disconnect();
     };
-  }, [enabled]);
+  }, [containerRef, enabled, fallbackBg, fallbackFont]);
 
   return styles;
 }

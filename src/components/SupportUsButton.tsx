@@ -2,45 +2,8 @@ import React, { useRef } from "react";
 import type { supportUsButtonProps } from "../types/index";
 import type { Theme } from "../types/index";
 import { useParentStyles } from "../hooks/useParentStyles";
+import { isDarkColor } from "../utils/color";
 import { DEFAULT_BORDER, validateProps } from "../utils/validateProps";
-
-// Relative luminance below which a host background is treated as dark (inverts logos and button contrast)
-const DARK_LUMINANCE_THRESHOLD = 0.179;
-
-function sRgbLuminance(c: number): number {
-  const norm = c / 255;
-  return norm <= 0.04045 ? norm / 12.92 : Math.pow((norm + 0.055) / 1.055, 2.4);
-}
-
-function isDarkColor(colorStr?: string): boolean {
-  if (!colorStr) return true;
-  let r = 0, g = 0, b = 0;
-  // Hex first: digit runs in a hex value like "#f4f4f4" would otherwise be read as rgb(4, 4, 4)
-  const rgbMatch = colorStr.startsWith("#") ? null : colorStr.match(/\d+/g);
-  if (rgbMatch && rgbMatch.length >= 3) {
-    r = parseInt(rgbMatch[0], 10);
-    g = parseInt(rgbMatch[1], 10);
-    b = parseInt(rgbMatch[2], 10);
-  } else if (colorStr.startsWith("#")) {
-    const hex = colorStr.replace("#", "");
-    if (hex.length === 3) {
-      r = parseInt(hex[0] + hex[0], 16);
-      g = parseInt(hex[1] + hex[1], 16);
-      b = parseInt(hex[2] + hex[2], 16);
-    } else if (hex.length === 6) {
-      r = parseInt(hex.substring(0, 2), 16);
-      g = parseInt(hex.substring(2, 4), 16);
-      b = parseInt(hex.substring(4, 6), 16);
-    } else {
-      return true;
-    }
-  } else {
-    return true;
-  }
-  // WCAG relative luminance formula: L = 0.2126 * R + 0.7152 * G + 0.0722 * B
-  const lum = 0.2126 * sRgbLuminance(r) + 0.7152 * sRgbLuminance(g) + 0.0722 * sRgbLuminance(b);
-  return lum < DARK_LUMINANCE_THRESHOLD;
-}
 
 // Function to get the appropriate classes based on the selected theme
 function classAccordingToTheme(Theme: Theme): string {

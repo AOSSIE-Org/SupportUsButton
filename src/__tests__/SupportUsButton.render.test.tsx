@@ -109,11 +109,28 @@ describe("SupportUsButton auto theme detection", () => {
     ["#000", true],
     ["#f4f4f4", false],
     ["#191919", true],
+    ["#ffff", false],
+    ["#ffffffff", false],
+    ["#000f", true],
+    [" #ffffff ", false],
+    // CSS Color 4 formats (Tailwind CSS v4 oklch, oklab, color(), percentage/fractional rgb, hsl)
+    ["oklch(0.208 0.042 265.755)", true],
+    ["oklch(0.145 0 0)", true],
+    ["oklch(0.985 0.002 247.839)", false],
+    ["oklch(1 0 0)", false],
+    ["oklab(0.9 0 0)", false],
+    ["color(srgb 0.96 0.96 0.96)", false],
+    ["color(srgb 0.205 0.205 0.205)", true],
+    ["color(display-p3 1 1 1)", false],
+    ["rgb(100% 100% 100%)", false],
+    ["rgb(200.5, 200.5, 200.5)", false],
+    ["hsl(0, 0%, 100%)", false],
+    ["hsl(240, 100%, 10%)", true],
     // WCAG relative luminance cut-off (0.179) falls between these two greys
     ["rgb(118, 118, 118)", false],
     ["rgb(117, 117, 117)", true],
     // Unparseable colors are treated as dark
-    ["#ffff", true],
+    ["#12345", true],
     ["white", true],
   ])("treats a %s host background as dark=%s", (background, dark) => {
     mockHostBackground(background);
@@ -124,6 +141,32 @@ describe("SupportUsButton auto theme detection", () => {
 
   it("detects the background from real host styles", () => {
     renderInHost({ Theme: "inherit" }, { backgroundColor: "rgb(250, 250, 250)" });
+    for (const img of logos()) expect(img.classList.contains("invert")).toBe(false);
+  });
+
+  it("composites translucent container tints over dark and light Tailwind v4 oklch backdrops", () => {
+    const outer = document.createElement("section");
+    const card = document.createElement("div");
+    outer.appendChild(card);
+    document.body.appendChild(outer);
+
+    const styleMap = new Map<Element, string>([
+      [outer, "oklch(0.208 0.042 265.755)"],
+      [card, "rgba(255, 255, 255, 0.05)"],
+    ]);
+    vi.spyOn(window, "getComputedStyle").mockImplementation(
+      (el: Element) => ({ backgroundColor: styleMap.get(el) ?? "rgba(0, 0, 0, 0)", fontFamily: "", color: "" }) as CSSStyleDeclaration,
+    );
+
+    const { unmount } = render(<SupportUsButton {...baseProps} Theme="auto" />, { container: card });
+    for (const img of logos()) expect(img.classList.contains("invert")).toBe(true);
+    unmount();
+
+    const lightCard = document.createElement("div");
+    outer.appendChild(lightCard);
+    styleMap.set(outer, "oklch(0.985 0.002 247.839)");
+    styleMap.set(lightCard, "rgba(0, 0, 0, 0.05)");
+    render(<SupportUsButton {...baseProps} Theme="auto" />, { container: lightCard });
     for (const img of logos()) expect(img.classList.contains("invert")).toBe(false);
   });
 

@@ -85,9 +85,52 @@ describe("useParentStyles detection", () => {
     expect(detected()).toEqual({ bg: "rgb(255, 255, 255)", font: "Georgia, serif", color: "rgb(1, 2, 3)" });
   });
 
-  it.each(["transparent", "rgba(0,0,0,0)", "RGBA(0, 0, 0, 0)", ""])("treats %j as transparent", (value) => {
-    prepare({ backgroundColor: value, color: value === "" ? "" : "transparent" }, { backgroundColor: "rgb(200, 0, 0)" });
+  it.each([
+    "transparent",
+    "rgba(0,0,0,0)",
+    "RGBA(0, 0, 0, 0)",
+    "rgba(255, 255, 255, 0)",
+    "rgb(0 0 0 / 0)",
+    "rgb(255 255 255 / 0%)",
+    "oklch(1 0 0 / 0)",
+    "oklab(0 0 0 / 0)",
+    "color(srgb 1 1 1 / 0)",
+    "hsl(0 0% 100% / 0)",
+    "#0000",
+    "#ffffff00",
+    "",
+  ])("treats %j as transparent", (value) => {
+    prepare({ backgroundColor: value, color: value }, { backgroundColor: "rgb(200, 0, 0)" });
     expect(detected()).toMatchObject({ bg: "rgb(200, 0, 0)", color: "inherit" });
+  });
+
+  it("composites a translucent host overlay over its opaque ancestor", () => {
+    prepare({ backgroundColor: "rgba(255, 255, 255, 0.05)" }, { backgroundColor: "rgb(15, 15, 15)" });
+    expect(detected().bg).toBe("rgb(27, 27, 27)");
+  });
+
+  it("composites multiple translucent layers without double-counting body", () => {
+    styles.set(document.documentElement, { backgroundColor: "rgb(0, 0, 0)" });
+    styles.set(document.body, { backgroundColor: "rgba(255, 255, 255, 0.5)" });
+    prepare({ backgroundColor: "rgba(255, 255, 255, 0.5)" });
+    // body (0.5 white over black) = 127.5; host (0.5 white over 127.5) = 191.25 -> 191
+    expect(detected().bg).toBe("rgb(191, 191, 191)");
+  });
+
+  it("composites translucent ancestors over fallbackBg or default backdrop when no opaque ancestor exists", () => {
+    const host = document.body.appendChild(document.createElement("div"));
+    styles.set(host, { backgroundColor: "rgba(255, 255, 255, 0.5)" });
+    function CustomFallback({ fallbackBg }: { fallbackBg: string }) {
+      const ref = useRef<HTMLDivElement>(null);
+      const s = useParentStyles(ref, true, fallbackBg);
+      return <div ref={ref} data-testid="probe" data-bg={s.backgroundColor} />;
+    }
+    const { rerender } = render(<CustomFallback fallbackBg="rgb(0, 0, 0)" />, { container: host });
+    expect(screen.getByTestId("probe").dataset.bg).toBe("rgb(128, 128, 128)");
+
+    // Updating fallbackBg re-runs detection; unparseable fallbackBg uses DEFAULT_BACKDROP (#191919)
+    rerender(<CustomFallback fallbackBg="invalid-color" />);
+    expect(screen.getByTestId("probe").dataset.bg).toBe("rgb(140, 140, 140)");
   });
 
   it("uses the body background when an ancestor cannot be read", () => {
